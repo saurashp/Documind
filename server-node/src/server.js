@@ -4,6 +4,7 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import { connectDB } from "./config/db.js";
 import authRoutes from "./routes/auth.routes.js";
+import documentRoutes from "./routes/document.routes.js";
 import orgRoutes from "./routes/org.routes.js";
 
 dotenv.config();
@@ -21,6 +22,7 @@ app.use(cookieParser());
 // Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/org", orgRoutes);
+app.use("/api/documents", documentRoutes);
 
 // Health check
 app.get("/api/health", (req, res) => {
