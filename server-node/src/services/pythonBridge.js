@@ -28,3 +28,21 @@ export const sendPdfToPython = async ({
 
   return response.data;
 };
+
+export const queryPythonRAG = async ({
+  question,
+  orgId,
+  userRole,
+  chatHistory = [],
+}) => {
+  const pythonUrl = process.env.PYTHON_AI_URL || "http://localhost:8000";
+
+  const response = await axios.post(`${pythonUrl}/query`, {
+    question,
+    orgId: String(orgId),
+    userRole,
+    chatHistory,
+  });
+
+  return response.data;
+};

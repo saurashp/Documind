@@ -1,9 +1,18 @@
 import json
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, Field
 from app.embeddings import store_chunks
 from app.parser import chunk_pages, extract_pages_from_pdf
+from app.rag import generate_rag_answer, retrieve_relevant_chunks
 
 app = FastAPI(title="DocuMind Python AI")
+
+
+class QueryRequest(BaseModel):
+    question: str
+    orgId: str
+    userRole: str
+    chatHistory: list[dict] = Field(default_factory=list)
 
 
 def _parse_allowed_roles(raw: str) -> list[str]:
@@ -71,3 +80,24 @@ async def ingest_document(
         "totalPages": len(pages),
         "totalChunks": total_chunks,
     }
+
+
+@app.post("/query")
+def query_documents(payload: QueryRequest):
+    if not payload.question.strip():
+        raise HTTPException(status_code=400, detail="question cannot be empty")
+
+    try:
+        chunks = retrieve_relevant_chunks(
+            question=payload.question,
+            org_id=payload.orgId,
+            user_role=payload.userRole,
+        )
+        result = generate_rag_answer(
+            question=payload.question,
+            chunks=chunks,
+            chat_history=payload.chatHistory,
+        )
+        return result
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc

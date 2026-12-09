@@ -2,38 +2,61 @@
 
 **Multi-Tenant, Permission-Aware RAG Workspace**
 
-DocuMind is an organization-scoped AI document assistant built with a Node.js API gateway, a Python FastAPI AI microservice, MongoDB Atlas Vector Search, and a React + Tailwind CSS frontend. Every document chunk is tagged with tenant (`orgId`) and role (`allowedRoles`) metadata so vector search pre-filters unauthorized content before it ever reaches the LLM.
+DocuMind is an organization-scoped AI document assistant built with a Node.js API gateway, a Python FastAPI AI microservice, MongoDB (`document_chunks` + metadata), and a React + Tailwind CSS frontend. Every document chunk is tagged with tenant (`orgId`) and role (`allowedRoles`) metadata so vector search pre-filters unauthorized content before it ever reaches the LLM.
 
 ## Architecture
 
-- **Frontend (`client/`)**: React (Vite) + Tailwind CSS — dark-mode workspace, drag-and-drop uploads, role management, and streaming AI chat with clickable page citations.
-- **Core Backend (`server-node/`)**: Node.js + Express + MongoDB — JWT access/refresh auth (HttpOnly cookies), multi-tenant organization & invite-code management, RBAC middleware (`ORG_ADMIN`, `MANAGER`, `MEMBER`), and internal bridge to the AI service.
-- **AI Microservice (`ai-service-python/`)**: Python + FastAPI + PyMuPDF / LangChain — document parsing, chunking, embedding generation, permission-filtered vector search, and SSE-streamed cited answers.
-- **Database & Vector Search**: MongoDB Atlas (`$vectorSearch` with `orgId` and `allowedRoles` pre-filters).
+- **Frontend (`client/`)**: React (Vite) + Tailwind CSS — dark-mode workspace, drag-and-drop uploads, role management, and AI chat with clickable page citations *(Phase 4)*.
+- **Core Backend (`server-node/`)**: Node.js + Express + MongoDB — JWT access/refresh auth (HttpOnly cookies), multi-tenant organization & invite-code management, RBAC middleware (`ORG_ADMIN`, `MANAGER`, `MEMBER`), Multer PDF uploads, chat history, and internal bridge to the AI service.
+- **AI Microservice (`ai-service-python/`)**: Python + FastAPI + PyMuPDF + Google Gemini (`gemini-embedding-001` & `gemini-3.5-flash-lite`) — in-memory PDF parsing, overlapping chunking, embedding generation, permission-filtered cosine similarity retrieval, and cited RAG responses.
 
 ## Current Progress
 
-- [x] **Phase 1 (In Progress)**: `server-node` setup, MongoDB connection, `Organisation` (with invite codes & unique slugs) & `User` (auto-hashed passwords, RBAC roles) models, JWT + HttpOnly refresh token auth, `verifyJWT` & `requireRole` middleware, and `/api/auth` routes.
-- [ ] **Phase 2**: Python FastAPI ingestion pipeline (`PyMuPDF`, chunking, embeddings, Atlas Vector write).
-- [ ] **Phase 3**: Permission-aware RAG chat with SSE streaming and page citations.
-- [ ] **Phase 4**: React + Vite dark-mode dashboard & deployment.
+- [x] **Phase 1 — Auth & Multi-Tenant RBAC (`server-node`)**: `Organisation` & `User` models, JWT + HttpOnly refresh token rotation, `verifyJWT` & `requireRole` middleware, `/api/auth`, and `/api/org` routes.
+- [x] **Phase 2 — PDF Ingestion Pipeline (`ai-service-python` + `server-node`)**: In-memory PyMuPDF extraction + chunking (`800` chars / `150` overlap), Gemini embeddings (`gemini-embedding-001`), MongoDB `document_chunks` storage, `Document` model, Multer upload middleware, `/api/documents` (`POST /upload`, `GET /`, `DELETE /:docId`).
+- [x] **Phase 3 — Permission-Aware RAG Chat**: Pre-filtered retrieval (`orgId` + `allowedRoles`), strict grounded Gemini generation with `[Source: fileName, Page X]` citations (`app/rag.py`, `POST /query`), `Chat` persistence, and `/api/chat` (`POST /ask`, `GET /`, `GET /:chatId`, `DELETE /:chatId`).
+- [ ] **Phase 4 — Frontend Dashboard & Deployment**: React + Vite + Tailwind CSS dark-mode UI.
 
-## Local Setup (`server-node`)
+## Local Setup
 
-1. Navigate to `server-node` and install dependencies:
+### 1. Core Backend (`server-node`)
+
+1. Install dependencies:
    ```bash
    cd server-node
    npm install
    ```
-2. Create a `.env` file in `server-node/` with:
+2. Create `server-node/.env`:
    ```env
    PORT=5000
    MONGO_URI=mongodb://127.0.0.1:27017/documind
    JWT_ACCESS_SECRET=your_access_secret
    JWT_REFRESH_SECRET=your_refresh_secret
    CLIENT_URL=http://localhost:5173
+   PYTHON_AI_URL=http://localhost:8000
    ```
-3. Start the dev server:
+3. Start the server:
    ```bash
    npm run dev
+   ```
+
+### 2. AI Microservice (`ai-service-python`)
+
+1. Create a virtual environment and install dependencies:
+   ```bash
+   cd ai-service-python
+   python -m venv venv
+   .\venv\Scripts\activate
+   pip install -r requirements.txt
+   ```
+2. Create `ai-service-python/.env`:
+   ```env
+   PORT=8000
+   MONGO_URI=mongodb://127.0.0.1:27017/documind
+   GEMINI_API_KEY=your_gemini_api_key
+   INTERNAL_API_SECRET=documind_internal_secret
+   ```
+3. Start FastAPI:
+   ```bash
+   uvicorn app.main:app --reload --port 8000
    ```
