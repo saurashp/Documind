@@ -1,6 +1,14 @@
 import axios from "axios";
 import FormData from "form-data";
 
+const getInternalHeaders = (extraHeaders = {}) => {
+  const internalKey = process.env.INTERNAL_API_KEY || "";
+  return {
+    ...extraHeaders,
+    ...(internalKey ? { "x-internal-api-key": internalKey } : {}),
+  };
+};
+
 export const sendPdfToPython = async ({
   fileBuffer,
   fileName,
@@ -21,7 +29,8 @@ export const sendPdfToPython = async ({
   const pythonUrl = process.env.PYTHON_AI_URL || "http://localhost:8000";
 
   const response = await axios.post(`${pythonUrl}/ingest`, formData, {
-    headers: formData.getHeaders(),
+    headers: getInternalHeaders(formData.getHeaders()),
+    timeout: 60000,
     maxBodyLength: Infinity,
     maxContentLength: Infinity,
   });
@@ -37,12 +46,19 @@ export const queryPythonRAG = async ({
 }) => {
   const pythonUrl = process.env.PYTHON_AI_URL || "http://localhost:8000";
 
-  const response = await axios.post(`${pythonUrl}/query`, {
-    question,
-    orgId: String(orgId),
-    userRole,
-    chatHistory,
-  });
+  const response = await axios.post(
+    `${pythonUrl}/query`,
+    {
+      question,
+      orgId: String(orgId),
+      userRole,
+      chatHistory,
+    },
+    {
+      headers: getInternalHeaders({ "Content-Type": "application/json" }),
+      timeout: 30000,
+    }
+  );
 
   return response.data;
 };

@@ -3,7 +3,12 @@ import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import Organisation from "../models/organisation.js";
 import User, { USER_ROLES } from "../models/user.js";
-import { generateTokens, setRefreshCookie } from "../utils/token.js";
+import {
+  generateTokens,
+  getRefreshCookieOptions,
+  hashToken,
+  setRefreshCookie,
+} from "../utils/token.js";
 
 const buildUniqueSlug = async (orgName) => {
   const baseSlug = orgName
@@ -27,12 +32,6 @@ const sanitizeUser = (user) => ({
   role: user.role,
   isActive: user.isActive,
   createdAt: user.createdAt,
-});
-
-const getCookieOptions = () => ({
-  httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: "lax",
 });
 
 export const registerOrg = async (req, res) => {
@@ -76,7 +75,7 @@ export const registerOrg = async (req, res) => {
     }
 
     const { accessToken, refreshToken } = generateTokens(user);
-    user.refreshToken = refreshToken;
+    user.refreshToken = hashToken(refreshToken);
     await user.save();
 
     setRefreshCookie(res, refreshToken);
@@ -132,7 +131,7 @@ export const joinOrg = async (req, res) => {
     });
 
     const { accessToken, refreshToken } = generateTokens(user);
-    user.refreshToken = refreshToken;
+    user.refreshToken = hashToken(refreshToken);
     await user.save();
 
     setRefreshCookie(res, refreshToken);
@@ -170,7 +169,7 @@ export const login = async (req, res) => {
     }
 
     const { accessToken, refreshToken } = generateTokens(user);
-    user.refreshToken = refreshToken;
+    user.refreshToken = hashToken(refreshToken);
     await user.save();
 
     setRefreshCookie(res, refreshToken);
@@ -199,7 +198,7 @@ export const refreshAccessToken = async (req, res) => {
     }
 
     const user = await User.findById(decoded.userId).select("+refreshToken");
-    if (!user || user.refreshToken !== token) {
+    if (!user || user.refreshToken !== hashToken(token)) {
       return res.status(401).json({ message: "Refresh token mismatch" });
     }
 
@@ -208,7 +207,7 @@ export const refreshAccessToken = async (req, res) => {
     }
 
     const { accessToken, refreshToken } = generateTokens(user);
-    user.refreshToken = refreshToken;
+    user.refreshToken = hashToken(refreshToken);
     await user.save();
 
     setRefreshCookie(res, refreshToken);
@@ -239,7 +238,7 @@ export const logout = async (req, res) => {
       await User.findByIdAndUpdate(userId, { $set: { refreshToken: null } });
     }
 
-    res.clearCookie("refreshToken", getCookieOptions());
+    res.clearCookie("refreshToken", getRefreshCookieOptions());
     return res.status(200).json({ message: "Logged out successfully" });
   } catch (error) {
     return res.status(500).json({ message: "Logout failed" });

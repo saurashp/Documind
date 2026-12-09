@@ -1,6 +1,7 @@
+import re
 import numpy as np
 from google.genai import types
-from app.config import CHUNKS_COLLECTION, get_db
+from app.config import CHUNKS_COLLECTION, USE_ATLAS_VECTOR_SEARCH, get_db
 from app.embeddings import _get_genai_client, generate_embedding
 
 GENERATION_MODEL = "gemini-3.5-flash-lite"
@@ -28,11 +29,84 @@ def retrieve_relevant_chunks(
     top_k: int = 5,
     min_score: float = 0.3,
 ) -> list[dict]:
-    """Retrieve top-k role-authorized chunks for an org using cosine similarity."""
+    """Retrieve top-k role-authorized chunks for an org using cosine similarity or page lookup."""
+    db = get_db()
+
+    # If user explicitly asks about a specific page (e.g. "page 23"), fetch that page's chunks directly
+    page_match = re.search(r"\bpage\s*(?:no\.?|number)?\s*(\d+)\b", question, re.IGNORECASE)
+    if page_match:
+        target_page = int(page_match.group(1))
+        page_cursor = (
+            db[CHUNKS_COLLECTION]
+            .find(
+                {
+                    "orgId": str(org_id),
+                    "allowedRoles": user_role,
+                    "pageNumber": target_page,
+                },
+                {"_id": 0, "text": 1, "fileName": 1, "pageNumber": 1},
+            )
+            .sort("chunkIndex", 1)
+            .limit(top_k)
+        )
+        return [
+            {
+                "text": doc["text"],
+                "fileName": doc["fileName"],
+                "pageNumber": doc["pageNumber"],
+                "score": 1.0,
+            }
+            for doc in page_cursor
+        ]
+
+    # For whole-document questions (e.g., "in this pdf", "summarize", "are there any..."),
+    # broaden retrieval across all allowed pages so the LLM sees the full document.
+    is_broad_query = bool(
+        re.search(
+            r"\b(in this pdf|whole pdf|entire pdf|all pages|summarize|summary|overview|are there any)\b",
+            question,
+            re.IGNORECASE,
+        )
+    )
+    effective_top_k = 25 if is_broad_query else top_k
+    effective_min_score = 0.0 if is_broad_query else min_score
+
     query_embedding = generate_embedding(question)
+
+    if USE_ATLAS_VECTOR_SEARCH:
+        pipeline = [
+            {
+                "$vectorSearch": {
+                    "index": "vector_index",
+                    "path": "embedding",
+                    "queryVector": query_embedding,
+                    "numCandidates": effective_top_k * 10,
+                    "limit": effective_top_k,
+                    "filter": {
+                        "orgId": str(org_id),
+                        "allowedRoles": user_role,
+                    },
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "text": 1,
+                    "fileName": 1,
+                    "pageNumber": 1,
+                    "score": {"$meta": "vectorSearchScore"},
+                }
+            },
+        ]
+        atlas_results = list(db[CHUNKS_COLLECTION].aggregate(pipeline))
+        return [
+            doc
+            for doc in atlas_results
+            if doc.get("score", 0.0) >= effective_min_score
+        ]
+
     query_vec = np.array(query_embedding, dtype=np.float32)
 
-    db = get_db()
     # Strict tenant + RBAC pre-filter before any similarity ranking
     cursor = db[CHUNKS_COLLECTION].find(
         {
@@ -54,7 +128,7 @@ def retrieve_relevant_chunks(
         if not emb:
             continue
         score = _cosine_similarity(query_vec, np.array(emb, dtype=np.float32))
-        if score >= min_score:
+        if score >= effective_min_score:
             scored_chunks.append(
                 {
                     "text": doc["text"],
@@ -65,7 +139,7 @@ def retrieve_relevant_chunks(
             )
 
     scored_chunks.sort(key=lambda item: item["score"], reverse=True)
-    return scored_chunks[:top_k]
+    return scored_chunks[:effective_top_k]
 
 
 def _format_context(chunks: list[dict]) -> str:
@@ -140,7 +214,11 @@ def generate_rag_answer(
     )
 
     answer_text = (response.text or "").strip()
-    citations = _build_unique_citations(chunks)
+    lower_ans = answer_text.lower()
+    if "couldn't find enough information" in lower_ans or "could not find enough information" in lower_ans:
+        citations = []
+    else:
+        citations = _build_unique_citations(chunks)
 
     return {
         "answer": answer_text,

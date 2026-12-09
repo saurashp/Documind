@@ -8,14 +8,21 @@ import {
   registerOrg,
 } from "../controllers/auth.controller.js";
 import { requireRole, verifyJWT } from "../middleware/auth.middleware.js";
+import { authLimiter } from "../middleware/rateLimit.middleware.js";
+import {
+  joinOrgSchema,
+  loginSchema,
+  registerOrgSchema,
+  validate,
+} from "../middleware/validate.middleware.js";
 import { USER_ROLES } from "../models/user.js";
 
 const router = Router();
 
 // Public routes
-router.post("/register-org", registerOrg);
-router.post("/join-org", joinOrg);
-router.post("/login", login);
+router.post("/register-org", authLimiter, validate(registerOrgSchema), registerOrg);
+router.post("/join-org", authLimiter, validate(joinOrgSchema), joinOrg);
+router.post("/login", authLimiter, validate(loginSchema), login);
 router.post("/refresh", refreshAccessToken);
 
 // Protected routes

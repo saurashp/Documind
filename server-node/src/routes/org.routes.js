@@ -5,6 +5,7 @@ import {
   updateMemberRole,
 } from "../controllers/org.controller.js";
 import { requireRole, verifyJWT } from "../middleware/auth.middleware.js";
+import { updateRoleSchema, validate } from "../middleware/validate.middleware.js";
 import { USER_ROLES } from "../models/user.js";
 
 const router = Router();
@@ -15,6 +16,7 @@ router.get("/members", getOrgMembers);
 router.patch(
   "/members/:memberId/role",
   requireRole(USER_ROLES.ORG_ADMIN),
+  validate(updateRoleSchema),
   updateMemberRole
 );
 router.post(

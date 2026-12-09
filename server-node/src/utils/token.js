@@ -1,4 +1,18 @@
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
+
+export const hashToken = (token) => {
+  return crypto.createHash("sha256").update(token).digest("hex");
+};
+
+export const getRefreshCookieOptions = () => {
+  const isProd = process.env.NODE_ENV === "production";
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? "none" : "lax",
+  };
+};
 
 export const generateTokens = (user) => {
   const payload = {
@@ -22,9 +36,7 @@ export const generateTokens = (user) => {
 
 export const setRefreshCookie = (res, refreshToken) => {
   res.cookie("refreshToken", refreshToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    ...getRefreshCookieOptions(),
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   });
 };

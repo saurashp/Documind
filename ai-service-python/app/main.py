@@ -1,11 +1,22 @@
 import json
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+import secrets
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
+from app.config import INTERNAL_API_KEY
 from app.embeddings import store_chunks
 from app.parser import chunk_pages, extract_pages_from_pdf
 from app.rag import generate_rag_answer, retrieve_relevant_chunks
 
 app = FastAPI(title="DocuMind Python AI")
+
+
+def verify_internal_api_key(x_internal_api_key: str | None = Header(default=None)):
+    if not INTERNAL_API_KEY:
+        return
+    if not x_internal_api_key or not secrets.compare_digest(
+        x_internal_api_key, INTERNAL_API_KEY
+    ):
+        raise HTTPException(status_code=403, detail="Forbidden: Invalid internal API key")
 
 
 class QueryRequest(BaseModel):
@@ -38,7 +49,7 @@ def health_check():
     return {"status": "ok", "service": "DocuMind Python AI"}
 
 
-@app.post("/ingest")
+@app.post("/ingest", dependencies=[Depends(verify_internal_api_key)])
 async def ingest_document(
     file: UploadFile = File(...),
     orgId: str = Form(...),
@@ -82,7 +93,7 @@ async def ingest_document(
     }
 
 
-@app.post("/query")
+@app.post("/query", dependencies=[Depends(verify_internal_api_key)])
 def query_documents(payload: QueryRequest):
     if not payload.question.strip():
         raise HTTPException(status_code=400, detail="question cannot be empty")
